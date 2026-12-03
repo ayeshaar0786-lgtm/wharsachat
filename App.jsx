@@ -3,7 +3,7 @@ import { io } from "socket.io-client";
 import ChatRoom from "./components/ChatRoom";
 import "./app.css";
 
-const SOCKET_URL = "http://localhost:3001";
+const SOCKET_URL = "https://wharsachat-production.up.railway.app";
 
 export default function App() {
   const [socket, setSocket] = useState(null);
@@ -25,7 +25,9 @@ export default function App() {
 
     chatSocket.on("connect_error", (error) => {
       setConnected(false);
-      setConnectionError("Cannot connect to the chat server. Check that it is running on port 3001.");
+      setConnectionError(
+        "Cannot connect to the chat server. Check that it is running."
+      );
       console.error("Socket connection error:", error.message);
     });
 
@@ -49,7 +51,7 @@ export default function App() {
 
     socket.emit("join_room", {
       username: cleanUsername,
-      room: cleanRoom
+      room: cleanRoom,
     });
 
     setUsername(cleanUsername);
