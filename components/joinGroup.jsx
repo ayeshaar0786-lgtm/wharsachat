@@ -1,39 +1,59 @@
+import { useState } from "react";
 
-import React, { useState } from 'react';
+export default function JoinGroup({ onJoin, connected, connectionError }) {
+  const [username, setUsername] = useState(
+    () => sessionStorage.getItem("username") || ""
+  );
+  const [room, setRoom] = useState("");
 
-const JoinGroup = ({ onJoin }) => {
-  const [username, setUsername] = useState('');
-  const [room, setRoom] = useState('');
+  function handleSubmit(event) {
+    event.preventDefault();
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (username.trim() && room.trim()) {
-      onJoin({ username, room });
-    }
-  };
+    const cleanUsername = username.trim();
+    const cleanRoom = room.trim();
+
+    if (!connected || !cleanUsername || !cleanRoom) return;
+
+    onJoin({ username: cleanUsername, room: cleanRoom });
+  }
 
   return (
-    <div className="join-group-container">
-      <h2 style={{color:"black"}}>Join a Chat Group</h2>
+    <main className="join-group-container">
       <form className="join-group-form" onSubmit={handleSubmit}>
-        <input
-          type="text"
-          placeholder="Username"
-          value={username}
-          onChange={e => setUsername(e.target.value)}
-          required
-        />
-        <input
-          type="text"
-          placeholder="Group Name"
-          value={room}
-          onChange={e => setRoom(e.target.value)}
-          required
-        />
-        <button type="submit">Join</button>
-      </form>
-    </div>
-  );
-};
+        <h1>Join a Chat Group</h1>
 
-export default JoinGroup;
+        <label htmlFor="username">Username</label>
+        <input
+          id="username"
+          type="text"
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
+          placeholder="Enter your username"
+          maxLength={30}
+          required
+        />
+
+        <label htmlFor="room">Group name</label>
+        <input
+          id="room"
+          type="text"
+          value={room}
+          onChange={(event) => setRoom(event.target.value)}
+          placeholder="Enter a group name"
+          maxLength={50}
+          required
+        />
+
+        {connectionError && (
+          <p className="connection-error" role="alert">
+            {connectionError}
+          </p>
+        )}
+
+        <button type="submit" disabled={!connected}>
+          {connected ? "Join Chat" : "Connecting…"}
+        </button>
+      </form>
+    </main>
+  );
+}

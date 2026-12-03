@@ -1,119 +1,112 @@
 import { useEffect, useState } from "react";
+import { Routes, Route, Navigate, useNavigate, useParams } from "react-router-dom";
 import { io } from "socket.io-client";
+import JoinGroup from "./components/joinGroup";
 import ChatRoom from "./components/ChatRoom";
 import "./app.css";
 
-const SOCKET_URL = "https://wharsachat-production.up.railway.app";
+const SOCKET_URL =
+  import.meta.env.VITE_SOCKET_URL || "https://wharsachat-production.up.railway.app";
+
+// One socket for the whole app, created once at module load
+const socket = io(SOCKET_URL, { autoConnect: true });
+
+function JoinPage({ connected, connectionError }) {
+  const navigate = useNavigate();
+
+  function handleJoin({ username, room }) {
+    sessionStorage.setItem("username", username);
+    navigate(`/chat/${encodeURIComponent(room)}`);
+  }
+
+  return (
+    <JoinGroup
+      onJoin={handleJoin}
+      connected={connected}
+      connectionError={connectionError}
+    />
+  );
+}
+
+function ChatPage({ connected }) {
+  const { room = "" } = useParams();
+  const navigate = useNavigate();
+  const username = sessionStorage.getItem("username");
+
+  // Join whenever connected. Runs again after every reconnect.
+  useEffect(() => {
+    if (!connected || !username || !room) return;
+    socket.emit("join_room", { username, room });
+  }, [connected, username, room]);
+
+  if (!username) {
+    return <Navigate to="/" replace />;
+  }
+
+  function handleLeave() {
+    socket.emit("leave_room");
+    sessionStorage.removeItem("username");
+    navigate("/");
+  }
+
+  return (
+    <ChatRoom
+      username={username}
+      room={room}
+      socket={socket}
+      onLeave={handleLeave}
+    />
+  );
+}
 
 export default function App() {
-  const [socket, setSocket] = useState(null);
-  const [connected, setConnected] = useState(false);
-  const [joined, setJoined] = useState(false);
-  const [username, setUsername] = useState("");
-  const [room, setRoom] = useState("");
+  const [connected, setConnected] = useState(socket.connected);
   const [connectionError, setConnectionError] = useState("");
 
   useEffect(() => {
-    const chatSocket = io(SOCKET_URL);
-    setSocket(chatSocket);
-
-    chatSocket.on("connect", () => {
+    const onConnect = () => {
       setConnected(true);
       setConnectionError("");
       console.log("Connected to chat server");
-    });
+    };
 
-    chatSocket.on("connect_error", (error) => {
+    const onDisconnect = () => {
+      setConnected(false);
+      console.log("Disconnected from chat server");
+    };
+
+    const onConnectError = (error) => {
       setConnected(false);
       setConnectionError(
         "Cannot connect to the chat server. Check that it is running."
       );
       console.error("Socket connection error:", error.message);
-    });
+    };
 
-    chatSocket.on("disconnect", () => {
-      setConnected(false);
-      console.log("Disconnected from chat server");
-    });
+    socket.on("connect", onConnect);
+    socket.on("disconnect", onDisconnect);
+    socket.on("connect_error", onConnectError);
 
     return () => {
-      chatSocket.disconnect();
+      socket.off("connect", onConnect);
+      socket.off("disconnect", onDisconnect);
+      socket.off("connect_error", onConnectError);
     };
   }, []);
 
-  function handleSubmit(event) {
-    event.preventDefault();
-
-    const cleanUsername = username.trim();
-    const cleanRoom = room.trim();
-
-    if (!connected || !socket || !cleanUsername || !cleanRoom) return;
-
-    socket.emit("join_room", {
-      username: cleanUsername,
-      room: cleanRoom,
-    });
-
-    setUsername(cleanUsername);
-    setRoom(cleanRoom);
-    setJoined(true);
-  }
-
-  function handleLeave() {
-    socket?.emit("leave_room");
-    setJoined(false);
-    setUsername("");
-    setRoom("");
-  }
-
-  if (joined) {
-    return (
-      <ChatRoom
-        username={username}
-        room={room}
-        socket={socket}
-        onLeave={handleLeave}
-      />
-    );
-  }
-
   return (
-    <main className="join-group-container">
-      <form className="join-group-form" onSubmit={handleSubmit}>
-        <h1>Join a Chat Group</h1>
-
-        <label htmlFor="username">Username</label>
-        <input
-          id="username"
-          type="text"
-          value={username}
-          onChange={(event) => setUsername(event.target.value)}
-          placeholder="Enter your username"
-          maxLength={30}
-          required
-        />
-
-        <label htmlFor="room">Group name</label>
-        <input
-          id="room"
-          type="text"
-          value={room}
-          onChange={(event) => setRoom(event.target.value)}
-          placeholder="Enter a group name"
-          maxLength={50}
-          required
-        />
-
-        {connectionError && (
-          <p className="connection-error" role="alert">
-            {connectionError}
-          </p>
-        )}
-
-        <button type="submit" disabled={!connected}>
-          {connected ? "Join Chat" : "Connecting…"}
-        </button>
-      </form>
-    </main>
+    <Routes>
+      <Route
+        path="/"
+        element={
+          <JoinPage connected={connected} connectionError={connectionError} />
+        }
+      />
+      <Route
+        path="/chat/:room"
+        element={<ChatPage connected={connected} />}
+      />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }

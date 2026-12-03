@@ -30,7 +30,7 @@ function MessageBody({ msg }) {
   return <span>{msg.text}</span>;
 }
 
-const ChatRoom = ({ username, room, socket, onLeave }) => {
+export default function ChatRoom({ username, room, socket, onLeave }) {
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState([]);
   const fileInputRef = useRef(null);
@@ -38,43 +38,46 @@ const ChatRoom = ({ username, room, socket, onLeave }) => {
   useEffect(() => {
     if (!socket) return;
 
-    const onMessage = (msg) => {
+    const onReceive = (msg) => {
       setMessages((prev) => [...prev, msg]);
     };
 
-    socket.on("message", onMessage);
+    socket.on("receive_message", onReceive);
     return () => {
-      socket.off("message", onMessage);
+      socket.off("receive_message", onReceive);
     };
   }, [socket]);
 
-  const emitPacket = (packet) => {
-    socket.emit("send", packet);
-  };
+  // Clear messages when the room changes
+  useEffect(() => {
+    setMessages([]);
+  }, [room]);
 
-  const handleSend = (e) => {
-    e.preventDefault();
+  function emitPacket(packet) {
+    socket.emit("send_message", { ...packet, room, username });
+  }
+
+  function handleSend(event) {
+    event.preventDefault();
     if (!message.trim()) return;
-    emitPacket({
-      type: "text",
-      text: message,
-      room,
-      username,
-    });
-    setMessage("");
-  };
 
-  const handleMediaSelect = (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
+    emitPacket({ type: "text", text: message.trim() });
+    setMessage("");
+  }
+
+  function handleMediaSelect(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
     if (!file) return;
 
     const isImage = file.type.startsWith("image/");
     const isVideo = file.type.startsWith("video/");
+
     if (!isImage && !isVideo) {
       window.alert("Please choose an image or video file.");
       return;
     }
+
     if (file.size > MAX_MEDIA_BYTES) {
       window.alert("File is too large. Maximum size is 5 MB.");
       return;
@@ -86,15 +89,13 @@ const ChatRoom = ({ username, room, socket, onLeave }) => {
         type: isImage ? "image" : "video",
         text: file.name,
         data: reader.result,
-        room,
-        username,
       });
     };
     reader.onerror = () => {
       window.alert("Could not read that file.");
     };
     reader.readAsDataURL(file);
-  };
+  }
 
   return (
     <div className="chatroom-container">
@@ -104,17 +105,25 @@ const ChatRoom = ({ username, room, socket, onLeave }) => {
           Leave
         </button>
       </div>
+
       <div className="chat-messages">
-        {messages.map((msg, idx) => (
-          <div
-            key={idx}
-            className={`chat-message${msg.username === username ? " own" : ""}`}
-          >
-            <span className="chat-username">{msg.username}:</span>{" "}
-            <MessageBody msg={msg} />
-          </div>
-        ))}
+        {messages.map((msg, idx) =>
+          msg.type === "system" ? (
+            <div key={idx} className="chat-system">
+              {msg.message}
+            </div>
+          ) : (
+            <div
+              key={idx}
+              className={`chat-message${msg.username === username ? " own" : ""}`}
+            >
+              <span className="chat-username">{msg.username}:</span>{" "}
+              <MessageBody msg={msg} />
+            </div>
+          )
+        )}
       </div>
+
       <form className="chat-input-form" onSubmit={handleSend}>
         <input
           ref={fileInputRef}
@@ -137,13 +146,11 @@ const ChatRoom = ({ username, room, socket, onLeave }) => {
           type="text"
           placeholder="Type a message..."
           value={message}
-          onChange={(e) => setMessage(e.target.value)}
+          onChange={(event) => setMessage(event.target.value)}
           autoFocus
         />
         <button type="submit">Send</button>
       </form>
     </div>
   );
-};
-
-export default ChatRoom;
+}

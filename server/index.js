@@ -3,59 +3,112 @@ const http = require("http");
 const cors = require("cors");
 const { Server } = require("socket.io");
 
-const app = express();
-const httpServer = http.createServer(app);
 const PORT = process.env.PORT || 3001;
 
-const allowedOrigin = process.env.CLIENT_URL || "http://localhost:5173";
+// CLIENT_URL can hold several origins separated by commas,
+// for example: http://localhost:5173,https://your-app.vercel.app
+const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
-app.use(cors({ origin: allowedOrigin }));
+const MAX_TEXT_LENGTH = 2000;
+const MAX_BUFFER_BYTES = 10 * 1024 * 1024; // room for 5 MB files in base64
 
-const io = new Server(httpServer, {
-  cors: {
-    origin: allowedOrigin,
-    methods: ["GET", "POST"]
-  }
-});
+const app = express();
+app.use(cors({ origin: allowedOrigins }));
 
 app.get("/", (req, res) => {
   res.send("Chat server is running.");
 });
 
+const httpServer = http.createServer(app);
+
+const io = new Server(httpServer, {
+  cors: {
+    origin: allowedOrigins,
+    methods: ["GET", "POST"],
+  },
+  maxHttpBufferSize: MAX_BUFFER_BYTES,
+});
+
+function systemMessage(message) {
+  return {
+    type: "system",
+    message,
+    time: new Date().toISOString(),
+  };
+}
+
+function leaveCurrentRoom(socket) {
+  const room = socket.data.room;
+  if (!room) return;
+
+  socket.to(room).emit(
+    "receive_message",
+    systemMessage(`${socket.data.username} left the chat.`)
+  );
+  socket.leave(room);
+  socket.data.room = null;
+}
+
 io.on("connection", (socket) => {
   console.log("Client connected:", socket.id);
 
-  socket.on("join_room", ({ room, username } = {}) => {
+  socket.on("join_room", (payload = {}) => {
+    const room = String(payload.room || "").trim();
+    const username = String(payload.username || "").trim() || "Guest";
     if (!room) return;
+
+    // Same room and same name: this is a repeat join (e.g. React StrictMode
+    // or a reconnect), so don't announce it again
+    if (socket.data.room === room && socket.data.username === username) {
+      return;
+    }
+
+    leaveCurrentRoom(socket);
 
     socket.join(room);
     socket.data.room = room;
-    socket.data.username = username || "Guest";
+    socket.data.username = username;
 
-    socket.to(room).emit("receive_message", {
-      type: "system",
-      message: `${socket.data.username} joined the chat.`,
-      time: new Date().toISOString()
-    });
+    socket.to(room).emit(
+      "receive_message",
+      systemMessage(`${username} joined the chat.`)
+    );
   });
 
-  socket.on("send_message", (messageData = {}) => {
-    const room = messageData.room || socket.data.room;
+  socket.on("send_message", (packet = {}) => {
+    // Use the room stored on the server for this socket, not the one the
+    // client sends, so nobody can post into a room they haven't joined
+    const room = socket.data.room;
     if (!room) return;
 
+    const type = ["text", "image", "video"].includes(packet.type)
+      ? packet.type
+      : "text";
+    const text =
+      typeof packet.text === "string" ? packet.text.slice(0, MAX_TEXT_LENGTH) : "";
+    const data = typeof packet.data === "string" ? packet.data : undefined;
+
+    if (type === "text" && !text.trim()) return;
+    if (type !== "text" && (!data || !data.startsWith("data:"))) return;
+
     io.to(room).emit("receive_message", {
-      ...messageData,
-      username: messageData.username || socket.data.username || "Guest",
-      time: new Date().toISOString()
+      type,
+      text,
+      data,
+      username: socket.data.username || "Guest",
+      time: new Date().toISOString(),
     });
   });
 
   socket.on("leave_room", () => {
-    const room = socket.data.room;
-    if (room) socket.leave(room);
+    leaveCurrentRoom(socket);
   });
 
   socket.on("disconnect", () => {
+    leaveCurrentRoom(socket);
     console.log("Client disconnected:", socket.id);
   });
 });
