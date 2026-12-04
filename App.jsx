@@ -8,8 +8,12 @@ import "./app.css";
 const SOCKET_URL =
   import.meta.env.VITE_SOCKET_URL || "https://wharsachat-production.up.railway.app";
 
-// One socket for the whole app, created once at module load
-const socket = io(SOCKET_URL, { autoConnect: true });
+// One socket for the whole app, created once at module load.
+// WebSocket only: avoids the polling requests that hit Railway's rate limit (429).
+const socket = io(SOCKET_URL, {
+  autoConnect: true,
+  transports: ["websocket"],
+});
 
 function JoinPage({ connected, connectionError }) {
   const navigate = useNavigate();
@@ -87,6 +91,9 @@ export default function App() {
     socket.on("disconnect", onDisconnect);
     socket.on("connect_error", onConnectError);
 
+    // If the socket connected before this effect ran, reflect that state
+    if (socket.connected) setConnected(true);
+
     return () => {
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
@@ -102,10 +109,7 @@ export default function App() {
           <JoinPage connected={connected} connectionError={connectionError} />
         }
       />
-      <Route
-        path="/chat/:room"
-        element={<ChatPage connected={connected} />}
-      />
+      <Route path="/chat/:room" element={<ChatPage connected={connected} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
