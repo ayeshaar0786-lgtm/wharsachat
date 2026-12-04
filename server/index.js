@@ -5,18 +5,18 @@ const { Server } = require("socket.io");
 
 const PORT = process.env.PORT || 3001;
 
-// CLIENT_URL can hold several origins separated by commas,
-// for example: http://localhost:5173,https://your-app.vercel.app
+// CLIENT_URL can hold several origins separated by commas, with no trailing slash.
+// Example: https://wharsachat.vercel.app,http://localhost:5173
 const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
   .split(",")
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/$/, ""))
   .filter(Boolean);
 
 const MAX_TEXT_LENGTH = 2000;
 const MAX_BUFFER_BYTES = 10 * 1024 * 1024; // room for 5 MB files in base64
 
 const app = express();
-app.use(cors({ origin: allowedOrigins }));
+app.use(cors({ origin: allowedOrigins, methods: ["GET", "POST"] }));
 
 app.get("/", (req, res) => {
   res.send("Chat server is running.");
@@ -30,6 +30,7 @@ const io = new Server(httpServer, {
     methods: ["GET", "POST"],
   },
   maxHttpBufferSize: MAX_BUFFER_BYTES,
+  serveClient: false,
 });
 
 function systemMessage(message) {
@@ -60,8 +61,8 @@ io.on("connection", (socket) => {
     const username = String(payload.username || "").trim() || "Guest";
     if (!room) return;
 
-    // Same room and same name: this is a repeat join (e.g. React StrictMode
-    // or a reconnect), so don't announce it again
+    // Same room and same name means a repeat join (StrictMode or reconnect).
+    // Don't announce it again.
     if (socket.data.room === room && socket.data.username === username) {
       return;
     }
@@ -79,8 +80,8 @@ io.on("connection", (socket) => {
   });
 
   socket.on("send_message", (packet = {}) => {
-    // Use the room stored on the server for this socket, not the one the
-    // client sends, so nobody can post into a room they haven't joined
+    // Use the room stored on the server for this socket, so a client
+    // cannot post into a room it has not joined
     const room = socket.data.room;
     if (!room) return;
 
