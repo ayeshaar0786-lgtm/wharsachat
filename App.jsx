@@ -6,10 +6,11 @@ import ChatRoom from "./components/ChatRoom";
 import "./app.css";
 
 const SOCKET_URL =
-  import.meta.env.VITE_SOCKET_URL || "https://wharsachat-production.up.railway.app";
+  import.meta.env.VITE_SOCKET_URL ||
+  "https://wharsachat-production-ae1fccda.up.railway.app";
 
 // One socket for the whole app, created once at module load.
-// WebSocket only: avoids the polling requests that hit Railway's rate limit (429).
+// WebSocket only, so the browser does not send repeated polling requests (avoids Railway 429).
 const socket = io(SOCKET_URL, {
   autoConnect: true,
   transports: ["websocket"],
@@ -37,7 +38,7 @@ function ChatPage({ connected }) {
   const navigate = useNavigate();
   const username = sessionStorage.getItem("username");
 
-  // Join whenever connected. Runs again after every reconnect.
+  // Join the room whenever connected. Runs again after every reconnect.
   useEffect(() => {
     if (!connected || !username || !room) return;
     socket.emit("join_room", { username, room });
@@ -91,7 +92,7 @@ export default function App() {
     socket.on("disconnect", onDisconnect);
     socket.on("connect_error", onConnectError);
 
-    // If the socket connected before this effect ran, reflect that state
+    // Sync state if the socket connected before this effect ran
     if (socket.connected) setConnected(true);
 
     return () => {
