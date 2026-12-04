@@ -10,10 +10,14 @@ const SOCKET_URL =
   "https://wharsachat-production-ae1fccda.up.railway.app";
 
 // One socket for the whole app, created once at module load.
-// WebSocket only, so the browser does not send repeated polling requests (avoids Railway 429).
+// Default transport (polling first, then upgrade to WebSocket) is what Railway accepted.
+// Retries are limited so the browser does not flood the server.
 const socket = io(SOCKET_URL, {
   autoConnect: true,
-  transports: ["websocket"],
+  reconnection: true,
+  reconnectionAttempts: 5,
+  reconnectionDelay: 3000,
+  reconnectionDelayMax: 15000,
 });
 
 function JoinPage({ connected, connectionError }) {
